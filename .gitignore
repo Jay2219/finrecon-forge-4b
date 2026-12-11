@@ -1,0 +1,10 @@
+__pycache__/
+.pytest_cache/
+.env
+data/raw/
+data/*.zip
+*.gguf
+data/trimmed/
+.venv/
+data/page_cache/
+data/rejected/
