@@ -27,8 +27,8 @@ from verify import verify  # noqa: E402
 SEED = 20260930
 QUOTA = {"single_table_extraction": 300, "unit_conversion_lakh_crore": 300, "cross_table_reconciliation": 500,
          "scope_disambiguation": 200, "regulatory_threshold_lookup": 200, "hard_negative_abstention": 500}
-MOVED_TO_DEV: set[str] = set()
-DEV_COMPANIES = {"HCLTECH", "ITC", "CIPLA", "CYIENT", "AJANTPHARM"}
+DEV_DOCS = {"KOTAKBANK_q1fy27.pdf"}  # only one bank has tables, so it is split by filing
+DEV_COMPANIES = {"HCLTECH", "ITC", "CIPLA", "CYIENT", "AJANTPHARM", "KPITTECH"}
 TRAIN_METRICS = METRICS + [("Profit before exceptional items and tax", r"profit[^0-9]{0,30}before exceptional items[^0-9]{0,30}tax")]
 FACTOR = {"INR_CRORE": 1.0, "INR_MILLION": 0.1, "INR_LAKH": 0.01}
 DIVIDE = {"INR_MILLION": 10, "INR_LAKH": 100}
@@ -217,7 +217,7 @@ def earnings_items(tables) -> list[dict]:
         other = "standalone" if t["scope"] == "consolidated" else "consolidated"
         if other not in t["text"].lower():
             for row in t["rows"]:
-                items.append(item(t, context, phrase("missing", t["doc"], who=t["company"], scope=other, m=f"{other} {row['metric'].lower()}", p=periods[0]),
+                items.append(item(t, context, phrase("missing_scope", t["doc"], who=t["company"], scope=other, m=row["metric"].lower(), p=periods[0]),
                                   abstain(f"The context has no {other} figures."), "hard_negative_abstention"))
         low_text = t["text"].lower()
         for metric, words in ABSENT:
@@ -397,7 +397,7 @@ def main() -> None:
         members = sorted(c for c, s in have.items() if s == sector)
         if len(members) > 1:  # never leave training without a sector
             dev_companies.add(members[-1])
-    is_dev = lambda r: r["company_id"] in dev_companies or r["doc_id"] in dev_docs
+    is_dev = lambda r: r["company_id"] in dev_companies or r["doc_id"] in dev_docs or r["doc_id"] in DEV_DOCS
     train, dev = [], []
     for task, count in QUOTA.items():
         train += pick([r for r in good if r["task_type"] == task and not is_dev(r)], count, rng)
@@ -431,12 +431,12 @@ def main() -> None:
     columns = ["prompt", "context", "completion", "task_type", "sector"]
     canary = [{k: r[k] for k in columns} for r in canary[:100]]
     pq.write_table(pa.Table.from_pylist([{k: r[k] for k in columns} for r in train]), DATA / "train_for_adaption.parquet")
-    if not (DATA / "train_canary_100.parquet").exists():  # keep the canary that was already uploaded
+    if not (DATA / "train_canary_100.csv").exists():  # keep the canary that was already uploaded
         pq.write_table(pa.Table.from_pylist(canary), DATA / "train_canary_100.parquet")
-    with open(DATA / "train_canary_unused.csv" if (DATA / "train_canary_100.csv").exists() else DATA / "train_canary_100.csv", "w", encoding="utf-8", newline="") as f:
-        w = csv.DictWriter(f, fieldnames=columns)
-        w.writeheader()
-        w.writerows(canary)
+        with open(DATA / "train_canary_100.csv", "w", encoding="utf-8", newline="") as f:
+            w = csv.DictWriter(f, fieldnames=columns)
+            w.writeheader()
+            w.writerows(canary)
 
     print("tables", len(tables), "companies", len({t["company"] for t in tables}), "units", dict(Counter(t["unit"] for t in tables)))
     print("candidates", len(unique), "rejected", len(unique) - len(good), dict(rejected.most_common(5)))

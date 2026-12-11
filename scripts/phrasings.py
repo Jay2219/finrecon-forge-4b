@@ -53,6 +53,14 @@ PHRASES = {
         "What amount in Rs Crore separates consolidated from standalone {m} at {who} for {p} (consolidated minus standalone)?",
         "Compute the consolidated-minus-standalone gap in {m} for {who}, {p}, in Rs Crore.",
     ],
+    "missing_scope": [
+        "{who}: What was the {scope} {m} for {p}?",
+        "What {scope} {m} did {who} report for {p}?",
+        "Can you give me the {scope} {m} of {who} for {p}?",
+        "I need {who}'s {scope} {m} for {p}.",
+        "For {p}, how much was {scope} {m} at {who}?",
+        "Please extract the {scope} {m} for {who}, {p}.",
+    ],
     "missing": [
         "{who}, {scope} results: What was the {m} for {p}?",
         "What {m} did {who} report for {p}?",

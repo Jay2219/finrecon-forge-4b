@@ -11,3 +11,11 @@ data/rejected/
 
 data/rbi_downloads.html
 Plan/*.md
+
+data/*.parquet
+data/train_seed_verified.jsonl
+data/sebi_canary_adapted.jsonl
+data/indian_finance_circulars.jsonl
+data/train_canary_100.csv
+Plan/*.md
+data/rbi_downloads.html
