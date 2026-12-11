@@ -8,3 +8,6 @@ data/trimmed/
 .venv/
 data/page_cache/
 data/rejected/
+
+data/rbi_downloads.html
+Plan/*.md
