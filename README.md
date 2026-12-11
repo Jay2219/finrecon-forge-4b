@@ -24,3 +24,5 @@ python -m pytest -q
 Differences from the PRD: all earnings filings come from NSE (listed as `nse`); `INR_MILLION` and `USD_MILLION` units were added, and formula operands must come from extracted values.
 
 Training zips: `python scripts/trim_earnings.py`, then `python scripts/audit_zips.py`. The eval builder needs a local environment: `python -m venv .venv`, then `.venv/Scripts/python -m pip install -r requirements.txt`.
+
+Training data: `.venv/Scripts/python scripts/build_train.py` (pre-1-October filings only). The shared prompt is in `src/prompting.py`.

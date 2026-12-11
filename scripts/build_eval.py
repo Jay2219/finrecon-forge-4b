@@ -17,7 +17,7 @@ import sys
 from collections import Counter
 
 from organize_pdfs import DATA
-from tables import find_tables, renderings, table_rows
+from tables import clean, find_tables, renderings, table_rows
 
 sys.path.insert(0, str(DATA.parent / "src"))
 from verify import verify  # noqa: E402
@@ -256,7 +256,7 @@ def regulatory_items() -> list[dict]:
         assert len(rows) == 1, fragment
         row = rows[0]
         path = DATA / "raw" / "eval" / row["source"] / row["file"]
-        text = subprocess.run(["pdftotext", "-layout", str(path), "-"], capture_output=True).stdout.decode("utf-8", "replace")
+        text = subprocess.run(["pdftotext", "-enc", "UTF-8", "-layout", str(path), "-"], capture_output=True).stdout.decode("utf-8", "replace")
         page = "\n".join(" ".join(l.split()) for l in text.split("\f")[number - 1].split("\n") if l.strip())
         lines = [l for l in page.split("\n") if re.search(pattern, l, re.I)]
         if not lines:
@@ -384,7 +384,7 @@ def spotcheck(rows: list[dict]) -> None:
 if __name__ == "__main__":
     if OUT.with_suffix(".sha256").exists():
         sys.exit("Eval set is locked; not rebuilding.")
-    rows = build()
+    rows = clean(build())
     with open(OUT, "w", encoding="utf-8", newline="\n") as f:
         f.writelines(json.dumps(r, ensure_ascii=False) + "\n" for r in rows)
     spotcheck(rows)

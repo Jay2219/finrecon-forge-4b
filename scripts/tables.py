@@ -39,13 +39,13 @@ def squash_lines(text: str) -> str:
 
 
 @lru_cache(maxsize=None)
-def renderings(name: str) -> dict[str, list[str]]:
-    """{'poppler': [page text], 'plumber': [page text]} for one eval filing."""
-    path = DATA / "raw" / "eval" / "nse" / name
+def renderings(name: str, split: str = "eval") -> dict[str, list[str]]:
+    """{'poppler': [page text], 'plumber': [page text]} for one filing."""
+    path = DATA / "raw" / split / "nse" / name
     cached = CACHE / (name + ".json")
     if cached.exists():
         return json.loads(cached.read_text(encoding="utf-8"))
-    raw = subprocess.run(["pdftotext", "-table", str(path), "-"], capture_output=True).stdout.decode("utf-8", "replace")
+    raw = subprocess.run(["pdftotext", "-enc", "UTF-8", "-table", str(path), "-"], capture_output=True).stdout.decode("utf-8", "replace")
     out = {"poppler": [squash_lines(p) for p in raw.split("\f")]}
     try:
         with pdfplumber.open(path) as pdf:
@@ -109,3 +109,15 @@ def find_tables(name: str) -> list[dict]:
                 best[scope] = {"doc": name, "page": index + 1, "scope": scope, "unit": unit, "rows": rows,
                                "text": text, "engine": engine}
     return [best[s] for s in sorted(best)]
+
+
+def clean(value):
+    """Replace glyphs the PDF fonts cannot map (U+FFFD): rupee sign after "face value", else a space."""
+    if isinstance(value, str):
+        value = re.sub("(face value[^\ufffd\n]{0,20})\ufffd", "\\1\u20b9", value, flags=re.I)
+        return value.replace("\ufffd", " ")
+    if isinstance(value, dict):
+        return {k: clean(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [clean(v) for v in value]
+    return value
