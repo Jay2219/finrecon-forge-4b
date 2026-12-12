@@ -114,3 +114,58 @@ def test_dual_block():
     assert "audit_fabricated_number" in v.verify(dual(AUDIT.replace("11.24% YoY", "19.5% YoY")), CONTEXT)
     assert "audit_missing_section" in v.verify(dual(AUDIT.replace("Conclusion", "End")), CONTEXT)
     assert v.verify(dual(AUDIT) + "\ntrailing", CONTEXT) == ["schema"]
+
+
+# ---- Block 1 references: grounded dates/pages/fiscal labels pass, invented ones fail -------------------
+REF_CONTEXT = ("[PAGE_32]\nStatement of Standalone Results (Rs. in Crores)\nClause (3) Quarter ended 30-Jun-25\n"
+               "Profit before tax 4,775.89 4,881.24 4,471.25 20,624.21\n")
+REF_SPAN = "Profit before tax 4,775.89 4,881.24 4,471.25 20,624.21"
+REF_ANSWER = {
+    "answer_status": "answered", "scope_verified": "standalone", "normalized_unit": "INR_CRORE",
+    "extracted_values": [{"metric": "Profit before tax", "period": "Quarter ended 30th Jun 2025", "raw_value": "4,471.25",
+                          "raw_unit": "INR_CRORE", "normalized_value": 4471.25, "source_doc": "a.pdf",
+                          "page_or_note": "Page 32", "verbatim_span": REF_SPAN}],
+    "reconciliation": {"operation": "direct_lookup", "formula": None, "computed_value": 4471.25,
+                       "result_unit": "INR_CRORE", "invariant_check": "not_applicable"},
+    "final_answer": "4,471.25 crore", "abstention_reason": None}
+
+
+def ref_audit(source="a.pdf, Page 32, Clause (3)", period="quarter ended 30-Jun-25 (Q1 FY26)", extra=""):
+    return ("### Financial Reconciliation Audit\n- **Scope Verified:** standalone\n"
+            f"- **Source & Citation:** {source}\n- **Verbatim Evidence:** \"{REF_SPAN}\" under {period}{extra}\n"
+            "- **Unit Normalization:** 4,471.25 Crore (no conversion)\n- **Reconciliation Math:** direct lookup\n"
+            "- **Conclusion:** Profit before tax was 4,471.25 Crore.")
+
+
+@pytest.mark.parametrize("source,period", [
+    ("a.pdf, Page 32, Clause (3)", "quarter ended 30-Jun-25 (Q1 FY26)"),
+    ("a.pdf, PAGE_32", "column 30th Jun 2025"),
+    ("a.pdf, Page 32", "30 June 2025, FY26"),
+    ("a.pdf, Page 32", "June 30, 2025 and 2025-26"),
+])
+def test_grounded_references_pass(source, period):
+    assert v.verify(dual(ref_audit(source, period), REF_ANSWER), REF_CONTEXT) == []
+
+
+@pytest.mark.parametrize("source,period,extra", [
+    ("a.pdf, Page 99, Clause (3)", "quarter ended 30-Jun-25", ""),           # page not in context
+    ("a.pdf, Page 32, Clause (7)", "quarter ended 30-Jun-25", ""),           # clause not in context
+    ("a.pdf, Page 32", "quarter ended 31-Dec-25", ""),                       # date not in context
+    ("a.pdf, Page 32", "column 30th Jun 2024", ""),                          # right day, wrong year
+    ("a.pdf, Page 32", "quarter ended 30-Jun-25 (Q3 FY26)", ""),             # quarter not derivable
+    ("a.pdf, Page 32", "quarter ended 30-Jun-25 (FY19)", ""),                # fiscal year not derivable
+    ("a.pdf, Page 32", "quarter ended 30-Jun-25", "; Employee cost 42,137"),  # real ungrounded figure
+    ("a.pdf, Page 32", "quarter ended 30-Jun-25", "; threshold 15 per cent"),  # ungrounded threshold
+])
+def test_ungrounded_references_and_figures_fail(source, period, extra):
+    assert "audit_fabricated_number" in v.verify(dual(ref_audit(source, period, extra), REF_ANSWER), REF_CONTEXT)
+
+
+def test_abstention_may_name_the_asked_period():
+    ans = {"answer_status": "unanswerable", "scope_verified": "not_applicable", "normalized_unit": "NONE",
+           "extracted_values": [], "reconciliation": {"operation": "none", "formula": None, "computed_value": None,
+                                                      "result_unit": "NONE", "invariant_check": "not_applicable"},
+           "final_answer": "Not disclosed.", "abstention_reason": "No Q2 FY27 data."}
+    ok = "### Financial Reconciliation Audit\n- **Scope Verified:** not applicable\n- **Abstention Reason:** No figures for Q2 FY27 (quarter ended 30.09.2026)."
+    assert v.verify(dual(ok, ans), REF_CONTEXT) == []
+    assert "audit_fabricated_number" in v.verify(dual(ok + " Revenue was 9,999 crore.", ans), REF_CONTEXT)

@@ -93,6 +93,111 @@ _REFERENCE = re.compile(
     re.I)
 _NUMBER = re.compile(r"(?<![A-Za-z_\d])\d[\d,]*(?:\.\d+)?")
 
+# ---- grounded references in Block 1 -------------------------------------------------------------------
+# Dates, page/note/clause references and fiscal labels may appear in the audit text only if the same
+# reference is present in the context or the JSON (period, page_or_note, source_doc, metric, span).
+_MONTHS = {m: i + 1 for i, m in enumerate("jan feb mar apr may jun jul aug sep oct nov dec".split())}
+_MON = r"(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?"
+_DATE_NUM = re.compile(r"(?<![\d.])(\d{1,2})[./-](\d{1,2})[./-](\d{4}|\d{2})(?![\d])")
+_DATE_DMY = re.compile(r"(?<!\d)(\d{1,2})(?:st|nd|rd|th)?[\s\-/.,]*" + _MON + r"(?:[\s\-/.,]*(\d{4}|\d{2})(?!\d))?", re.I)
+_DATE_MDY = re.compile(r"\b" + _MON + r"\s+(\d{1,2})(?:st|nd|rd|th)?(?!\d)(?:,?\s*(\d{4}))?", re.I)
+_DATE_MY = re.compile(r"\b" + _MON + r"[\s,\-]+(\d{4})(?!\d)", re.I)
+_FY = re.compile(r"\b(?:([QH])([1-4])\s*)?FY\s?(?:20)?(\d{2})(?:\s?-\s?(?:20)?(\d{2}))?\b", re.I)
+_QH = re.compile(r"\b[QH][1-4]\b", re.I)
+_YEAR = re.compile(r"(?<![\d.,])20\d\d(?:-\d{2})?(?![\d])")
+_KINDS = r"(?:pages?|pg|notes?|clause|paras?|paragraph|sub-?section|section|annex(?:ure)?|table|schedule|item|row|column|serial)"
+_REF = re.compile(r"\b(" + _KINDS + r")\.?\s*(?:no\.?)?\s*\(?(\d+(?:\.\d+)*)\)?", re.I)
+_PAGE_MARK = re.compile(r"\[PAGE_(\d+)\]")
+
+
+def _year4(y: str | None) -> int | None:
+    return None if y is None else (int(y) if len(y) == 4 else 2000 + int(y))
+
+
+def _universe(context: str, ans: FinReconAnswer) -> dict:
+    parts = [context] + [" ".join((ev.period, ev.page_or_note, ev.source_doc, ev.metric, ev.verbatim_span))
+                         for ev in ans.extracted_values]
+    text = squash(" ".join(parts))
+    full, dm, my, years, fyq, fy, half = set(), set(), set(), set(), set(), set(), set()
+
+    def add(d, m, y):
+        if d and y:
+            full.add((d, m, y))
+        if d:
+            dm.add((d, m))
+        if y:
+            my.add((m, y))
+            years.add(y)
+            fy_year = y + 1 if m >= 4 else y
+            fy.add(fy_year % 100)
+            quarter = ((m - 4) % 12) // 3 + 1
+            fyq.add((quarter, fy_year % 100))
+            half.add((1 if quarter <= 2 else 2, fy_year % 100))
+
+    for m in _DATE_NUM.finditer(text):
+        add(int(m.group(1)), int(m.group(2)), _year4(m.group(3)))
+    for m in _DATE_DMY.finditer(text):
+        add(int(m.group(1)), _MONTHS[m.group(2).lower()], _year4(m.group(3)))
+    for m in _DATE_MDY.finditer(text):
+        add(int(m.group(2)), _MONTHS[m.group(1).lower()], _year4(m.group(3)))
+    for m in _DATE_MY.finditer(text):
+        add(None, _MONTHS[m.group(1).lower()], int(m.group(2)))
+    years |= {int(y[:4]) for y in _YEAR.findall(text)}
+    for m in _FY.finditer(text):  # literal fiscal labels count as grounded
+        yy = int(m.group(3))
+        fy.add(yy)
+        if m.group(1):
+            (fyq if m.group(1).upper() == "Q" else half).add((int(m.group(2)), yy))
+    pages = {int(n) for n in _PAGE_MARK.findall(context)}
+    refs = {(m.group(1).lower().rstrip("s"), m.group(2)) for m in _REF.finditer(text)}
+    enumerators = set(re.findall(r"\(\s*(\d+)\s*\)", text)) | set(re.findall(r"(?<![\d.])(\d+)\.(?=\s)", text))
+    return {"abstain": ans.answer_status == "unanswerable", "full": full, "dm": dm, "my": my, "years": years, "fyq": fyq, "fy": fy, "half": half,
+            "pages": pages, "refs": refs, "enum": enumerators, "text": text}
+
+
+def _strip_grounded(body: str, u: dict) -> str:
+    def date(m, d, mon, y):
+        mon = _MONTHS[mon.lower()]
+        if u["abstain"]:  # an abstention names the period the question asked about, not a fact from the context
+            ok = True
+        elif d is None:
+            ok = (mon, y) in u["my"]
+        elif y is None:
+            ok = (d, mon) in u["dm"]
+        else:
+            ok = (d, mon, y) in u["full"]
+        return " " if ok else m.group(0)
+
+    body = _DATE_NUM.sub(lambda m: " " if u["abstain"] or (int(m.group(1)), int(m.group(2)), _year4(m.group(3))) in u["full"] else m.group(0), body)
+    body = _DATE_DMY.sub(lambda m: date(m, int(m.group(1)), m.group(2), _year4(m.group(3))), body)
+    body = _DATE_MDY.sub(lambda m: date(m, int(m.group(2)), m.group(1), _year4(m.group(3))), body)
+    body = _DATE_MY.sub(lambda m: date(m, None, m.group(1), int(m.group(2))), body)
+
+    def fiscal(m):
+        yy = int(m.group(3))
+        if u["abstain"]:
+            ok = True
+        elif m.group(1):
+            key = (int(m.group(2)), yy)
+            ok = key in (u["fyq"] if m.group(1).upper() == "Q" else u["half"])
+        else:
+            ok = yy in u["fy"]
+        return " " if ok else m.group(0)
+
+    body = _FY.sub(fiscal, body)
+    body = _YEAR.sub(lambda m: " " if u["abstain"] or int(m.group(0)[:4]) in u["years"] else m.group(0), body)
+
+    def ref(m):
+        kind, num = m.group(1).lower().rstrip("s"), m.group(2)
+        if kind in ("page", "pg"):
+            ok = int(float(num)) in u["pages"] and "." not in num or ("page", num) in u["refs"] or ("pg", num) in u["refs"]
+        else:
+            ok = (kind, num) in u["refs"] or num in u["enum"]
+        return " " if ok else m.group(0)
+
+    return _REF.sub(ref, body)
+
+
 
 def split_output(output: str | dict) -> tuple[str | None, str]:
     """(audit markdown or None, json text). Dual-block needs exactly one fenced json block, at the end."""
@@ -109,7 +214,7 @@ def parse_output(output: str | dict) -> FinReconAnswer:
     return FinReconAnswer.model_validate_json(split_output(output)[1])
 
 
-def audit_errors(audit: str, ans: FinReconAnswer) -> list[str]:
+def audit_errors(audit: str, ans: FinReconAnswer, context: str = "") -> list[str]:
     errors = []
     if not audit.startswith(AUDIT_HEADING):
         errors.append("audit_missing_heading")
@@ -134,7 +239,12 @@ def audit_errors(audit: str, ans: FinReconAnswer) -> list[str]:
     body = audit
     for word in names.split():
         body = body.replace(word, " ")
-    for token in _NUMBER.findall(_REFERENCE.sub(" ", body)):
+    body = _strip_grounded(body, _universe(context, ans))
+    if _FY.search(body):  # an FY label that is neither in the context/JSON nor derivable from a date there
+        errors.append("audit_fabricated_number")
+        return errors
+    body = _QH.sub(" ", body)
+    for token in _NUMBER.findall(body):
         number = token.rstrip(",").replace(",", "")
         places = len(number.split(".")[1]) if "." in number else 0
         if not any(abs(float(number) - a) <= 0.5 * 10 ** -places + 1e-9 for a in allowed):
@@ -156,7 +266,7 @@ def verify(output: str | dict, context: str, require_audit: bool = True) -> list
     audit = split_output(output)[0]
     errors: list[str] = []
     if audit is not None:
-        errors += audit_errors(audit, ans)
+        errors += audit_errors(audit, ans, context)
     elif require_audit:
         errors.append("audit_missing")
     rec = ans.reconciliation

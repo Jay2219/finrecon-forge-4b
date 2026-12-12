@@ -4,7 +4,7 @@ Usage: python scripts/merge_adaption.py data/<adaption_export>.jsonl [--out-dir 
 
 Outputs
   visualize_adaption_audit.parquet   row-level audit log (for Visualize Collections)
-  train_autoscientist_sft.parquet    prompt + completion, 100% verified (chosen if it passes, else ours)
+  train_autoscientist_sft.parquet    prompt, completion, source + the audit columns, 100% verified (one file for Visualize and AutoScientist)
   train_autoscientist_dpo.parquet    prompt, chosen (ours), rejected (Adaption's failing rewrite)
 """
 from __future__ import annotations
@@ -20,9 +20,12 @@ import pyarrow.parquet as pq
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 from prompting import SYSTEM, user_message  # noqa: E402
-from verify import _FENCE, verify  # noqa: E402
+from verify import _FENCE, parse_output, verify  # noqa: E402
+
+COMPUTED_TOL = 0.005  # 0.5 percent
 
 QMARK = "\n\nQuestion: "
+ADAPTED_COLUMNS = ("chosen", "enhanced_completion")  # canary exports use chosen; full runs use enhanced_completion
 
 
 def question_of(prompt: str) -> str:
@@ -58,6 +61,25 @@ def errors_of(output, context: str) -> list[str]:
         return [f"exception:{type(exc).__name__}"]
 
 
+def drift(ours: str, theirs: str) -> list[str]:
+    """Ways Adaption's answer departs from our verified gold: status, or computed_value dropped, invented or moved."""
+    try:
+        a, b = parse_output(ours), parse_output(theirs)
+    except Exception:
+        return []  # unparseable adapted output is already reported by verify
+    out = []
+    if a.answer_status != b.answer_status:
+        out.append(f"drift_status:{a.answer_status}->{b.answer_status}")
+    want, got = a.reconciliation.computed_value, b.reconciliation.computed_value
+    if want is not None and got is None:
+        out.append("drift_computed_value_null")
+    elif want is None and got is not None:
+        out.append("drift_computed_value_invented")
+    elif want is not None and abs(got - want) > COMPUTED_TOL * max(abs(want), 1e-9):
+        out.append("drift_computed_value_changed")
+    return out
+
+
 def check_dev_prompts(dev_path: Path) -> tuple[int, int]:
     rows = read_jsonl(dev_path)
     same = sum(
@@ -80,10 +102,14 @@ def main() -> None:
     for r in read_jsonl(Path(a.export)):
         ctx = r.get("context") or r.get("original_context") or ""
         prompt = inference_prompt(ctx, question_of(r["prompt"]))
-        ours, theirs = r["completion"], r.get("chosen")
+        ours = r["completion"]
+        theirs = next((r[k] for k in ADAPTED_COLUMNS if r.get(k)), None)
+        if theirs is None:
+            raise SystemExit(f"no adapted column found (looked for {ADAPTED_COLUMNS}); columns: {list(r)}")
         ours_err, their_err = errors_of(ours, ctx), errors_of(theirs, ctx)
         if ours_err:
             raise SystemExit(f"our own completion fails verify.py: {ours_err}")
+        their_err = their_err + (drift(ours, theirs) if not their_err else [])
         passed = not their_err
         score, top = r.get("checklist_total_score"), r.get("checklist_max_score")
         audit.append({
@@ -93,8 +119,8 @@ def main() -> None:
             "context_tokens": len(ctx) // 4,  # estimate: 4 characters per token
         })
         sft.append({"prompt": prompt, "completion": theirs if passed else ours,
-                    "source": "adaption_chosen" if passed else "verified_fallback",
-                    "task_type": r["task_type"], "sector": r["sector"]})
+                    "source": "adaption_chosen" if passed else "verified_fallback", **audit[-1],
+                    "kept_in_sft": passed})
         if not passed:
             dpo.append({"prompt": prompt, "chosen": ours, "rejected": theirs or "",
                         "failure_reason": ",".join(their_err),

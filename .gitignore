@@ -19,3 +19,5 @@ data/indian_finance_circulars.jsonl
 data/train_canary_100.csv
 Plan/*.md
 data/rbi_downloads.html
+
+data/train_adaption_full.jsonl
