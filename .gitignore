@@ -1,23 +1,28 @@
+# Python / tooling
 __pycache__/
 .pytest_cache/
-.env
-data/raw/
-data/*.zip
-*.gguf
-data/trimmed/
 .venv/
+.env
+
+# Local planning notes and the instruction set used for the Adaption data step (kept out of the repo)
+Plan/
+
+# Raw and generated data (rebuild with scripts/, see README)
+data/raw/
+data/trimmed/
 data/page_cache/
 data/rejected/
-
-data/rbi_downloads.html
-Plan/*.md
-
+data/*.zip
 data/*.parquet
-data/train_seed_verified.jsonl
-data/sebi_canary_adapted.jsonl
-data/indian_finance_circulars.jsonl
-data/train_canary_100.csv
-Plan/*.md
 data/rbi_downloads.html
+data/train_*.jsonl
+data/train_*.csv
+data/*_spotcheck_*.md
+data/canary_*
+data/sebi_canary_adapted.jsonl
+data/indian_fin*.jsonl
+data/visualize_*
+*.gguf
 
-data/train_adaption_full.jsonl
+# Working notes
+docs/LINKEDIN.md

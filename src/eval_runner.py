@@ -31,19 +31,26 @@ def estimate_tokens(text: str) -> int:
 
 
 # ---- backends ----------------------------------------------------------------------------------------
-def hf_backend(model_name: str, adapter: str | None = None, max_new_tokens: int = 1536) -> Generate:
+def hf_backend(model_name: str, adapter: str | None = None, max_new_tokens: int = 1536,
+               adapter_revision: str = "main", dtype: str = "bfloat16",
+               device_map: str = "auto", prefill_chunk_size: int | None = None) -> Generate:
     import torch
     from transformers import AutoModelForImageTextToText, AutoTokenizer  # never AutoModelForCausalLM for Qwen3.5
 
     tok = AutoTokenizer.from_pretrained(model_name)
-    model = AutoModelForImageTextToText.from_pretrained(model_name, torch_dtype=torch.bfloat16, device_map="auto")
+    kw = {"device_map": device_map}
+    if device_map == "skewed":  # most weights on GPU 0, so GPU 1 keeps free memory for long-prompt logits
+        kw = {"device_map": "auto", "max_memory": {0: "8GiB", 1: "14GiB"}}
+    model = AutoModelForImageTextToText.from_pretrained(model_name, torch_dtype=getattr(torch, dtype), **kw)
     assert "CausalLM" not in type(model).__name__, "Qwen3.5 must load with AutoModelForImageTextToText"
     if adapter:
-        from assert_qwen35_lora import check_lora, lora_stats
-        from peft import PeftModel
-        model = PeftModel.from_pretrained(model, adapter)
+        from assert_qwen35_lora import attach_adapter, check_lora, lora_stats
+        model = attach_adapter(model, adapter, adapter_revision)
         print("LoRA verified:", check_lora(lora_stats(model)))
     model.eval()
+    # The full-attention layers build an n x n score matrix: ~900 MiB extra at 7,600 tokens, which overflows a 16 GB T4.
+    # Processing the prompt in chunks gives the same result with a peak near 6 GiB.
+    chunk = {"prefill_chunk_size": prefill_chunk_size} if prefill_chunk_size else {}
 
     def generate(messages: list[dict]) -> tuple[str, int, int]:
         try:
@@ -51,8 +58,14 @@ def hf_backend(model_name: str, adapter: str | None = None, max_new_tokens: int 
         except TypeError:
             text = tok.apply_chat_template(messages, add_generation_prompt=True, tokenize=False)
         ids = tok(text, return_tensors="pt").to(model.device)
-        with torch.no_grad():
-            out = model.generate(**ids, max_new_tokens=max_new_tokens, do_sample=False)
+        torch.cuda.empty_cache()
+        try:
+            with torch.no_grad():
+                out = model.generate(**ids, max_new_tokens=max_new_tokens, do_sample=False, **chunk)
+        except torch.cuda.OutOfMemoryError:  # one oversized prompt must not kill a multi-hour run: score it as a miss
+            torch.cuda.empty_cache()
+            print(f"CUDA OOM on a {ids['input_ids'].shape[1]}-token prompt: recorded as empty output", flush=True)
+            return "", int(ids["input_ids"].shape[1]), 0
         new = out[0][ids["input_ids"].shape[1]:]
         return tok.decode(new, skip_special_tokens=True), int(ids["input_ids"].shape[1]), int(new.shape[0])
 
@@ -117,7 +130,7 @@ def done_ids(out_path: Path) -> set[str]:
 
 def run_eval(rows: list[dict], generate: Generate, out_path: str | Path, mode: str = "plain",
              price_in: float = 0.0, price_out: float = 0.0, limit: int | None = None,
-             budget_tokens: int = 6000, log: Callable[[str], None] = print) -> int:
+             budget_tokens: int = 6000, log: Callable[[str], None] = lambda m: print(m, flush=True)) -> int:
     """Write one prediction per row; returns how many were newly generated. Safe to call again after a crash."""
     if mode not in ("plain", "harness"):
         raise ValueError("mode must be plain or harness")
@@ -128,6 +141,8 @@ def run_eval(rows: list[dict], generate: Generate, out_path: str | Path, mode: s
     if out_path.exists() and out_path.stat().st_size and not out_path.read_bytes().endswith(b"\n"):
         with open(out_path, "ab") as f:  # a killed run left a partial last line: close it so the next record stays intact
             f.write(b"\n")
+    t_start = time.time()
+    log(f"start: {len(todo)} rows to do, {len(finished)} already finished, mode={mode}")
     with open(out_path, "a", encoding="utf-8") as f:
         for i, row in enumerate(todo, 1):
             usage = [0, 0]
@@ -152,8 +167,10 @@ def run_eval(rows: list[dict], generate: Generate, out_path: str | Path, mode: s
             f.write(json.dumps(rec, ensure_ascii=False) + "\n")
             f.flush()
             os.fsync(f.fileno())
-            if i % 10 == 0 or i == len(todo):
-                log(f"{i}/{len(todo)} new predictions ({len(finished)} resumed)")
+            elapsed = time.time() - t_start
+            eta = elapsed / i * (len(todo) - i)
+            log(f"[{i}/{len(todo)}] {row['id']} {rec['seconds']:.1f}s in={rec['prompt_tokens']} out={rec['completion_tokens']} "
+                f"retried={retried} | elapsed {elapsed/60:.1f}m, ETA {eta/60:.1f}m")
     return len(todo)
 
 
@@ -164,6 +181,10 @@ def main() -> None:
     ap.add_argument("--backend", choices=["hf", "gguf", "api"], required=True)
     ap.add_argument("--model", required=True, help="HF id or merged BF16 folder, GGUF path, or API model name")
     ap.add_argument("--adapter", help="LoRA folder (hf backend); verified before the run")
+    ap.add_argument("--adapter-revision", default="main", help="HF repo commit hash/branch of the adapter")
+    ap.add_argument("--dtype", default="bfloat16", choices=["bfloat16", "float16"], help="float16 on T4/P100 (no bf16)")
+    ap.add_argument("--device-map", default="auto", help="'balanced' splits layers over two GPUs for long prompts")
+    ap.add_argument("--prefill-chunk-size", type=int, help="process long prompts in chunks of this many tokens (fixes CUDA OOM at 7k+ tokens on 16 GB GPUs)")
     ap.add_argument("--mode", choices=["plain", "harness"], default="plain")
     ap.add_argument("--base-url")
     ap.add_argument("--api-key-env", default="API_KEY")
@@ -173,7 +194,7 @@ def main() -> None:
     ap.add_argument("--limit", type=int)
     a = ap.parse_args()
     if a.backend == "hf":
-        gen = hf_backend(a.model, a.adapter, a.max_new_tokens)
+        gen = hf_backend(a.model, a.adapter, a.max_new_tokens, a.adapter_revision, a.dtype, a.device_map, a.prefill_chunk_size)
     elif a.backend == "gguf":
         gen = gguf_backend(a.model, max_new_tokens=a.max_new_tokens)
     else:

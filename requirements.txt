@@ -1,4 +1,7 @@
+# Verifier, scoring, harness and tests (no GPU needed)
 pydantic>=2.7
 pytest>=8
+# Data pipeline (scripts/)
 pdfplumber>=0.11
 pypdf>=5
+pyarrow>=15

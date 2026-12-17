@@ -1,0 +1,121 @@
+run                               accuracy     exact_recon_acc       unit_conv_acc  wrong_nums_per_100 verbatim_span_match       abstention_f1      retry_rate_pct      tokens_per_row
+base_plain                             0.0                 0.0                 0.0                 0.0                 0.0                 0.0                 0.0              3503.4   n_pred=100
+base_harness                           0.0                 0.0                 0.0                 0.0                 0.0                 0.0               100.0              7272.8   n_pred=100
+round1_plain                          78.0                52.0                73.3                 0.0                96.0               100.0                 0.0              3400.4   n_pred=100
+round1_harness                        79.0                56.0                73.3                 0.0                97.3               100.0                 2.0              3331.6   n_pred=100
+round2_plain                          78.0                60.0                73.3                 0.0                96.0               100.0                 0.0              3379.5   n_pred=100
+round2_harness                        78.0                56.0                73.3                 0.0                94.7               100.0                 4.0              3397.4   n_pred=100
+
+=== base_plain: top 5 failure modes ===
+-- by sector
+   auto_infra                         n=17   acc=  0.0%  schemax17
+   banking                            n=8    acc=  0.0%  schemax8
+   energy_telecom_fmcg                n=24   acc=  0.0%  schemax24
+   it                                 n=19   acc=  0.0%  schemax19
+   pharma                             n=22   acc=  0.0%  schemax22
+   regulatory                         n=10   acc=  0.0%  schemax10
+-- by task_type
+   cross_table_reconciliation         n=25   acc=  0.0%  schemax25
+   hard_negative_abstention           n=25   acc=  0.0%  schemax25
+   regulatory_threshold_lookup        n=10   acc=  0.0%  schemax10
+   scope_disambiguation               n=10   acc=  0.0%  schemax10
+   single_table_extraction            n=15   acc=  0.0%  schemax15
+   unit_conversion_lakh_crore         n=15   acc=  0.0%  schemax15
+-- by noisy_vs_clean
+   clean                              n=75   acc=  0.0%  schemax75
+   noisy                              n=25   acc=  0.0%  schemax25
+
+=== base_harness: top 5 failure modes ===
+-- by sector
+   auto_infra                         n=17   acc=  0.0%  schemax17
+   banking                            n=8    acc=  0.0%  schemax8
+   energy_telecom_fmcg                n=24   acc=  0.0%  schemax24
+   it                                 n=19   acc=  0.0%  schemax19
+   pharma                             n=22   acc=  0.0%  schemax22
+   regulatory                         n=10   acc=  0.0%  schemax10
+-- by task_type
+   cross_table_reconciliation         n=25   acc=  0.0%  schemax25
+   hard_negative_abstention           n=25   acc=  0.0%  schemax25
+   regulatory_threshold_lookup        n=10   acc=  0.0%  schemax10
+   scope_disambiguation               n=10   acc=  0.0%  schemax10
+   single_table_extraction            n=15   acc=  0.0%  schemax15
+   unit_conversion_lakh_crore         n=15   acc=  0.0%  schemax15
+-- by noisy_vs_clean
+   clean                              n=75   acc=  0.0%  schemax75
+   noisy                              n=25   acc=  0.0%  schemax25
+
+=== round1_plain: top 5 failure modes ===
+-- by sector
+   auto_infra                         n=17   acc= 82.4%  wrong_answerx2, span_not_in_contextx1
+   banking                            n=8    acc= 87.5%  wrong_answerx1
+   energy_telecom_fmcg                n=24   acc= 41.7%  wrong_answerx13, schemax1
+   it                                 n=19   acc= 84.2%  wrong_answerx3
+   pharma                             n=22   acc= 95.5%  schemax1
+   regulatory                         n=10   acc=100.0%  none
+-- by task_type
+   cross_table_reconciliation         n=25   acc= 52.0%  wrong_answerx10, span_not_in_contextx1, schemax1
+   hard_negative_abstention           n=25   acc=100.0%  none
+   regulatory_threshold_lookup        n=10   acc=100.0%  none
+   scope_disambiguation               n=10   acc= 70.0%  wrong_answerx2, schemax1
+   single_table_extraction            n=15   acc= 80.0%  wrong_answerx3
+   unit_conversion_lakh_crore         n=15   acc= 73.3%  wrong_answerx4
+-- by noisy_vs_clean
+   clean                              n=75   acc= 77.3%  wrong_answerx17
+   noisy                              n=25   acc= 80.0%  wrong_answerx2, schemax2, span_not_in_contextx1
+
+=== round1_harness: top 5 failure modes ===
+-- by sector
+   auto_infra                         n=17   acc= 88.2%  wrong_answerx2
+   banking                            n=8    acc= 87.5%  wrong_answerx1
+   energy_telecom_fmcg                n=24   acc= 41.7%  wrong_answerx13, schemax1
+   it                                 n=19   acc= 84.2%  wrong_answerx3
+   pharma                             n=22   acc= 95.5%  schemax1
+   regulatory                         n=10   acc=100.0%  none
+-- by task_type
+   cross_table_reconciliation         n=25   acc= 56.0%  wrong_answerx10, schemax1
+   hard_negative_abstention           n=25   acc=100.0%  none
+   regulatory_threshold_lookup        n=10   acc=100.0%  none
+   scope_disambiguation               n=10   acc= 70.0%  wrong_answerx2, schemax1
+   single_table_extraction            n=15   acc= 80.0%  wrong_answerx3
+   unit_conversion_lakh_crore         n=15   acc= 73.3%  wrong_answerx4
+-- by noisy_vs_clean
+   clean                              n=75   acc= 77.3%  wrong_answerx17
+   noisy                              n=25   acc= 84.0%  wrong_answerx2, schemax2
+
+=== round2_plain: top 5 failure modes ===
+-- by sector
+   auto_infra                         n=17   acc= 94.1%  span_not_in_contextx1
+   banking                            n=8    acc= 87.5%  wrong_answerx1
+   energy_telecom_fmcg                n=24   acc= 37.5%  wrong_answerx14, schemax1
+   it                                 n=19   acc= 84.2%  wrong_answerx3
+   pharma                             n=22   acc= 95.5%  schemax1
+   regulatory                         n=10   acc= 90.0%  value_not_in_spanx1
+-- by task_type
+   cross_table_reconciliation         n=25   acc= 60.0%  wrong_answerx9, schemax1
+   hard_negative_abstention           n=25   acc=100.0%  none
+   regulatory_threshold_lookup        n=10   acc= 90.0%  value_not_in_spanx1
+   scope_disambiguation               n=10   acc= 70.0%  wrong_answerx2, schemax1
+   single_table_extraction            n=15   acc= 73.3%  wrong_answerx3, span_not_in_contextx1
+   unit_conversion_lakh_crore         n=15   acc= 73.3%  wrong_answerx4
+-- by noisy_vs_clean
+   clean                              n=75   acc= 77.3%  wrong_answerx16, span_not_in_contextx1
+   noisy                              n=25   acc= 80.0%  wrong_answerx2, schemax2, value_not_in_spanx1
+
+=== round2_harness: top 5 failure modes ===
+-- by sector
+   auto_infra                         n=17   acc= 94.1%  span_not_in_contextx1
+   banking                            n=8    acc= 87.5%  wrong_answerx1
+   energy_telecom_fmcg                n=24   acc= 37.5%  wrong_answerx14, schemax1
+   it                                 n=19   acc= 84.2%  wrong_answerx3
+   pharma                             n=22   acc= 90.9%  schemax1, span_not_in_contextx1
+   regulatory                         n=10   acc=100.0%  none
+-- by task_type
+   cross_table_reconciliation         n=25   acc= 56.0%  wrong_answerx9, schemax1, span_not_in_contextx1
+   hard_negative_abstention           n=25   acc=100.0%  none
+   regulatory_threshold_lookup        n=10   acc=100.0%  none
+   scope_disambiguation               n=10   acc= 70.0%  wrong_answerx2, schemax1
+   single_table_extraction            n=15   acc= 73.3%  wrong_answerx3, span_not_in_contextx1
+   unit_conversion_lakh_crore         n=15   acc= 73.3%  wrong_answerx4
+-- by noisy_vs_clean
+   clean                              n=75   acc= 77.3%  wrong_answerx16, span_not_in_contextx1
+   noisy                              n=25   acc= 80.0%  wrong_answerx2, schemax2, span_not_in_contextx1

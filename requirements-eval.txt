@@ -1,0 +1,7 @@
+# Running the model (GPU). Exact versions used for the reported results; torch comes with the Kaggle image.
+-r requirements.txt
+transformers==5.27.1
+peft==0.22.0
+accelerate==1.16.0
+pydantic==2.14.4
+huggingface_hub==2.7.0

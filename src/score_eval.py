@@ -8,7 +8,10 @@ Metrics (per Overall, Split A, Split B, Split C):
   unit_conv_acc        accuracy on unit_conversion_lakh_crore rows
   verbatim_span_match  share of answered rows whose every verbatim_span is in the context
   abstention_f1        F1 of saying "unanswerable" when gold does
-  accuracy             overall correct (verify.py plus gold match)
+  accuracy             overall correct (verify.py plus gold match): the "fully verified" bar
+  answer_accuracy      right answer status and, when the gold has one, the right computed value. It parses the output's
+                       JSON leniently and ignores format, evidence and the scope label, so it compares models that do not
+                       follow the output contract (an untuned base model scores 0 on accuracy but not here)
 Paired: A->C filler-noise drop (accuracy on A minus on its filler twin in C) with McNemar's exact p-value.
 Cost: $/1,000 filings from the cost_usd the runner logged.
 """
@@ -18,14 +21,15 @@ import argparse
 import json
 import math
 import random
+import re
 from collections import defaultdict
 from pathlib import Path
 
 from pydantic import ValidationError
 
-from verify import contains_number, parse_output, score, squash
+from verify import close, contains_number, parse_output, score, squash
 
-METRICS = ("accuracy", "exact_recon_acc", "unit_conv_acc", "wrong_nums_per_100", "verbatim_span_match", "abstention_f1")
+METRICS = ("accuracy", "answer_accuracy", "exact_recon_acc", "unit_conv_acc", "wrong_nums_per_100", "verbatim_span_match", "abstention_f1")
 
 
 def read_jsonl(path: str | Path) -> list[dict]:
@@ -51,6 +55,25 @@ def span_match(output: str, context: str) -> bool | None:
     return bool(ans.extracted_values) and all(squash(v.verbatim_span) in flat for v in ans.extracted_values)
 
 
+def answer_correct(output: str, gold: str | dict) -> bool:
+    """Lenient answer check: same answer_status and, if the gold has a computed value, a matching one."""
+    truth = parse_output(gold)
+    blocks = re.findall(r"\{.*\}", output or "", re.S)
+    for block in reversed(blocks):
+        try:
+            data = json.loads(block)
+        except json.JSONDecodeError:
+            continue
+        if not isinstance(data, dict) or data.get("answer_status") != truth.answer_status:
+            return False
+        want = truth.reconciliation.computed_value
+        if truth.answer_status == "unanswerable" or want is None:
+            return True
+        got = (data.get("reconciliation") or {}).get("computed_value")
+        return isinstance(got, (int, float)) and close(got, want)
+    return False
+
+
 def build_rows(eval_rows: list[dict], preds: dict[str, dict]) -> list[dict]:
     rows = []
     for r in eval_rows:
@@ -59,6 +82,7 @@ def build_rows(eval_rows: list[dict], preds: dict[str, dict]) -> list[dict]:
         s = score(output, r["context"], r["gold"])
         rows.append({"id": r["id"], "split": r.get("split", "ALL"), "task": r.get("task_type", ""), "pair": r.get("pair_id"),
                      "doc": r.get("doc_id", r["id"]), "company": r.get("company_id", r["id"]), "s": s,
+                     "ans": answer_correct(output, r["gold"]) if p else False,
                      "span": span_match(output, r["context"]) if p else False, "answered": p is not None,
                      "cost": (p or {}).get("cost_usd", 0.0), "tokens": (p or {}).get("prompt_tokens", 0) + (p or {}).get("completion_tokens", 0),
                      "retried": bool((p or {}).get("retried")), "c_correct": None})
@@ -90,6 +114,7 @@ def metrics(rows: list[dict]) -> dict:
     return {
         "n": n,
         "accuracy": pct(sum(x["s"]["correct"] for x in rows), n),
+        "answer_accuracy": pct(sum(x["ans"] for x in rows), n),
         "exact_recon_acc": pct(sum(x["s"]["correct"] for x in recon), len(recon)),
         "unit_conv_acc": pct(sum(x["s"]["correct"] for x in unit), len(unit)),
         "wrong_nums_per_100": 100 * sum(x["s"]["wrong_numbers"] for x in rows) / n,

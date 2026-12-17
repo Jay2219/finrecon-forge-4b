@@ -94,3 +94,23 @@ def test_check_lora():
                 {"model.language_model.l.lora_A.weight": 0.1, "model.language_model.l.lora_B.weight": 0.0}):
         with pytest.raises(AssertionError):
             check_lora(bad)
+
+
+def test_adapter_revision_is_passed_to_peft(monkeypatch):
+    import types
+
+    import assert_qwen35_lora as aql
+    import eval_runner
+
+    calls = []
+    fake = types.ModuleType("peft")
+    fake.PeftModel = type("PeftModel", (), {"from_pretrained": staticmethod(
+        lambda model, adapter, **kw: calls.append((adapter, kw)) or "attached")})
+    monkeypatch.setitem(sys.modules, "peft", fake)
+    assert aql.attach_adapter("m", "org/repo", "abc123") == "attached"
+    assert aql.attach_adapter("m", "org/repo") == "attached"
+    assert calls == [("org/repo", {"revision": "abc123"}), ("org/repo", {"revision": "main"})]
+    import inspect
+    assert inspect.signature(eval_runner.hf_backend).parameters["adapter_revision"].default == "main"
+    for mod in (aql, eval_runner):
+        assert "--adapter-revision" in inspect.getsource(mod)

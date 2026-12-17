@@ -105,3 +105,26 @@ def test_split_metrics_and_paired_filler_drop():
     assert p["mcnemar_p"] == pytest.approx(2 / 1024)
     assert rep["sets"]["Overall"]["metrics"]["filler_drop_pts"] == pytest.approx(25)
     assert rep["cost"]["usd_per_1k_filings"] == pytest.approx(10.0)
+
+
+def test_failure_modes_breakdown():
+    import failure_modes
+    rows = [json.loads(l) for l in open(ROOT / "data" / "dev_val_100.jsonl", encoding="utf-8")]
+    preds = {r["id"]: {"id": r["id"], "output": r["gold"] if isinstance(r["gold"], str) else json.dumps(r["gold"])} for r in rows[:60]}
+    out = failure_modes.breakdown(rows, preds)
+    assert set(out) == {"sector", "task_type", "noisy_vs_clean"}
+    assert sum(v["n"] for v in out["sector"].values()) == len(rows)
+    fails = [m for v in out["task_type"].values() for m, _ in v["top_failures"]]
+    assert "no_prediction" in fails
+    assert failure_modes.scorecard(rows, preds)["accuracy"] > 50
+
+
+def test_answer_accuracy_is_lenient_about_format_but_not_about_the_answer():
+    row = next(r for r in DEV if json.loads(r["completion"].split("```json")[1].split("```")[0])["reconciliation"]["computed_value"] is not None)
+    block = json.loads(row["completion"].split("```json")[1].split("```")[0])
+    assert score_eval.answer_correct(row["completion"], row["gold"])
+    block["extracted_values"][0]["raw_value"] = 1.5  # wrong format (a number, not the quoted text): still a right answer
+    assert score_eval.answer_correct(json.dumps(block), row["gold"])
+    block["reconciliation"]["computed_value"] += 1  # wrong number
+    assert not score_eval.answer_correct(json.dumps(block), row["gold"])
+    assert not score_eval.answer_correct("no json here", row["gold"])

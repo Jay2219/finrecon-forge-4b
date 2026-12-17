@@ -1,0 +1,56 @@
+{
+  "cluster": "doc",
+  "resamples": 1000,
+  "missing_predictions": 0,
+  "sets": {
+    "Overall": {
+      "metrics": {
+        "n": 100,
+        "accuracy": 0.0,
+        "exact_recon_acc": 0.0,
+        "unit_conv_acc": 0.0,
+        "wrong_nums_per_100": 0.0,
+        "verbatim_span_match": 0.0,
+        "abstention_f1": 0.0,
+        "filler_drop_pts": null
+      },
+      "ci95": {
+        "accuracy": [
+          0.0,
+          0.0
+        ],
+        "exact_recon_acc": [
+          0.0,
+          0.0
+        ],
+        "unit_conv_acc": [
+          0.0,
+          0.0
+        ],
+        "wrong_nums_per_100": [
+          0.0,
+          0.0
+        ],
+        "verbatim_span_match": [
+          0.0,
+          0.0
+        ],
+        "abstention_f1": [
+          0.0,
+          0.0
+        ]
+      }
+    }
+  },
+  "paired_A_to_C": {
+    "pairs": 0,
+    "A_right_C_wrong": 0,
+    "A_wrong_C_right": 0,
+    "mcnemar_p": 1.0
+  },
+  "cost": {
+    "usd_per_1k_filings": 0.0,
+    "tokens_per_filing": 7272.8,
+    "harness_retry_rate_pct": 100.0
+  }
+}
